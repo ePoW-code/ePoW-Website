@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>ePoW — Proof of Work Mining</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg"/>
+<link rel="shortcut icon" href="favicon.svg"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.9.0/ethers.umd.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#070d1a;--s1:#0c1628;--s2:#111e30;--border:#1a2d45;
+  --cyan:#00c8ff;--cyan-dim:#0077aa;--green:#00ff7a;--green-dim:#00cc60;
+  --yellow:#ffb800;--red:#ff3d5a;
+  --text:#b8cce0;--dim:#3c5270;--mono:'Courier New',monospace;
+}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:14px;line-height:1.5}
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+/* ── Layout ──────────────────────────────────────────── */
+.app{display:grid;grid-template-rows:52px 1fr;height:100vh}
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 20px;background:var(--s1);border-bottom:1px solid var(--border);
+  position:relative;z-index:10;
+}
+.logo{font-weight:700;font-size:16px;letter-spacing:1px;display:flex;align-items:center;gap:8px}
+.logo-icon{color:var(--cyan);font-size:18px}
+.logo span{color:var(--cyan)}
+.hdr-right{display:flex;align-items:center;gap:12px;font-size:12px}
+.net-badge{
+  background:rgba(0,200,255,.08);border:1px solid var(--cyan-dim);
+  color:var(--cyan);padding:3px 10px;border-radius:20px;font-family:var(--mono);font-size:11px
+}
+.wallet-addr{font-family:var(--mono);color:var(--dim)}
+
+/* ── Main grid ───────────────────────────────────────── */
+.grid{display:grid;grid-template-columns:280px 1fr 300px;height:100%;overflow:hidden}
+@media(max-width:900px){
+  .grid{grid-template-columns:1fr}
+  .col-right{display:none}
+  html,body{overflow:auto}
+  .app{height:auto}
+}
+.col{padding:20px;overflow-y:auto;border-right:1px solid var(--border)}
+.col-right{border-right:none}
+
+/* ── Section label ───────────────────────────────────── */
+.sec-label{
+  font-size:9px;letter-spacing:2px;text-transform:uppercase;
+  color:var(--dim);margin-bottom:12px;display:flex;align-items:center;gap:8px
+}
+.sec-label::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* ── Inputs ──────────────────────────────────────────── */
+input[type=text],textarea{
+  width:100%;background:var(--s2);border:1px solid var(--border);
+  border-radius:6px;color:var(--text);font-size:13px;padding:8px 11px;
+  outline:none;transition:border-color .15s;resize:none;font-family:inherit
+}
+input[type=text]:focus,textarea:focus{border-color:var(--cyan)}
+input[type=range]{
+  width:100%;-webkit-appearance:none;height:4px;border-radius:2px;
+  background:var(--border);accent-color:var(--cyan);cursor:pointer
+}
+label{display:block;font-size:11px;color:var(--dim);margin-bottom:5px;margin-top:14px}
+label:first-child{margin-top:0}
+
+/* ── Buttons ─────────────────────────────────────────── */
+.btn{
+  border:none;border-radius:7px;padding:9px 18px;font-size:13px;font-weight:600;
+  cursor:pointer;transition:all .15s;display:inline-flex;align-items:center;gap:7px
+}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.btn-primary{background:var(--cyan);color:#000}
+.btn-primary:hover:not(:disabled){background:#00aadd}
+.btn-ghost{background:transparent;border:1px solid var(--border);color:var(--text)}
+.btn-ghost:hover:not(:disabled){border-color:var(--cyan);color:var(--cyan)}
+.btn-danger{background:var(--red);color:#fff}
+
+/* ── Mine button ─────────────────────────────────────── */
+#mineBtn{
+  width:100%;justify-content:center;padding:13px;font-size:15px;
+  margin-top:16px;letter-spacing:.5px;border-radius:9px;
+  position:relative;overflow:hidden
+}
+#mineBtn.active{background:var(--red);color:#fff}
+#mineBtn.active::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.07),transparent);
+  animation:shimmer 1.8s infinite
+}
+@keyframes shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+
+/* ── Status row ──────────────────────────────────────── */
+.status-row{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:11px;color:var(--dim)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex-shrink:0}
+.dot.on{background:var(--green);box-shadow:0 0 8px var(--green);animation:blink 1.4s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* ── Char counter ────────────────────────────────────── */
+.char-count{font-size:10px;color:var(--dim);text-align:right;margin-top:3px}
+
+/* ── Thread row ──────────────────────────────────────── */
+.thread-row{display:flex;align-items:center;gap:8px}
+
+/* ── Access block ────────────────────────────────────── */
+.access-block{
+  background:var(--s2);border:1px solid var(--border);border-radius:8px;
+  padding:14px;margin-top:0
+}
+.access-block.locked{border-color:var(--red);background:rgba(255,61,90,.04)}
+.access-block.unlocked{border-color:var(--green);background:rgba(0,255,122,.04)}
+.access-title{font-size:11px;font-weight:700;margin-bottom:5px}
+.access-sub{font-size:11px;color:var(--dim);line-height:1.55}
+
+/* ── Info table ──────────────────────────────────────── */
+.info-table{width:100%;margin-top:6px}
+.info-row{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:7px 0;border-bottom:1px solid var(--border);font-size:11px
+}
+.info-row:last-child{border-bottom:none}
+.info-k{color:var(--dim)}
+.info-v{font-family:var(--mono);text-align:right;word-break:break-all;max-width:160px}
+.info-v.cyan{color:var(--cyan)}
+.info-v.yellow{color:var(--yellow)}
+.info-v.green{color:var(--green)}
+.info-v.red{color:var(--red)}
+
+/* ── Hashrate ring ───────────────────────────────────── */
+.ring-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 0;gap:24px;min-height:300px}
+.ring-outer{position:relative;width:200px;height:200px}
+.ring-svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring-bg-c{fill:none;stroke:var(--border);stroke-width:7}
+.ring-active-c{
+  fill:none;stroke:var(--cyan);stroke-width:7;stroke-linecap:round;
+  stroke-dasharray:534;stroke-dashoffset:534;
+  transform-origin:100px 100px;transition:stroke-dashoffset 1s ease
+}
+.ring-active-c.spinning{
+  stroke-dasharray:100 434;stroke-dashoffset:0;
+  animation:ring-spin 1.4s linear infinite;
+  filter:drop-shadow(0 0 6px var(--cyan))
+}
+@keyframes ring-spin{to{stroke-dashoffset:-534}}
+.ring-inner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.ring-num{font-family:var(--mono);font-size:36px;font-weight:800;color:var(--cyan);line-height:1;letter-spacing:-1px}
+.ring-unit{font-size:13px;color:var(--dim);margin-top:2px}
+.ring-label{font-size:10px;letter-spacing:1.5px;color:var(--dim);text-transform:uppercase;margin-top:2px}
+.ring-outer.mining-glow .ring-num{text-shadow:0 0 20px var(--cyan);animation:glow-pulse 2s ease-in-out infinite}
+@keyframes glow-pulse{0%,100%{text-shadow:0 0 12px var(--cyan)}50%{text-shadow:0 0 28px var(--cyan),0 0 50px var(--cyan-dim)}}
+
+/* ── Stats row ───────────────────────────────────────── */
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%}
+.stat-box{background:var(--s2);border:1px solid var(--border);border-radius:7px;padding:12px 10px;text-align:center}
+.stat-box .val{font-family:var(--mono);font-size:17px;font-weight:700;line-height:1}
+.stat-box .lbl{font-size:10px;color:var(--dim);margin-top:4px;text-transform:uppercase;letter-spacing:.8px}
+.val-cyan{color:var(--cyan)}
+.val-green{color:var(--green)}
+.val-yellow{color:var(--yellow)}
+.val-white{color:var(--text)}
+
+/* ── Block feed ──────────────────────────────────────── */
+.block-list{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.block-entry{
+  background:var(--s2);border:1px solid var(--border);border-radius:6px;
+  padding:10px 12px;animation:slide-in .25s ease
+}
+.block-entry.mine{border-left:2px solid var(--green);background:rgba(0,255,122,.03)}
+@keyframes slide-in{from{transform:translateY(-12px);opacity:0}to{transform:translateY(0);opacity:1}}
+.be-top{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.be-num{font-family:var(--mono);font-size:11px;color:var(--cyan)}
+.be-miner{font-family:var(--mono);font-size:10px;color:var(--dim)}
+.be-you{background:rgba(0,255,122,.12);border:1px solid var(--green);color:var(--green);font-size:9px;padding:1px 6px;border-radius:3px;font-weight:700}
+.be-msg{font-size:11px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px}
+.be-meta{display:flex;gap:10px;font-size:10px;color:var(--dim)}
+.be-rew{color:var(--yellow);font-family:var(--mono)}
+.empty-feed{color:var(--dim);font-size:12px;text-align:center;padding:30px 0}
+
+
+/* ── Reward table ────────────────────────────────────── */
+#rewardTableBody tr{border-bottom:1px solid var(--border)}
+#rewardTableBody tr:last-child{border-bottom:none}
+#rewardTableBody tr.current-diff{background:rgba(0,200,255,.07)}
+#rewardTableBody td{padding:7px 10px;font-family:var(--mono);font-size:11px}
+#rewardTableBody td:first-child{color:var(--text)}
+#rewardTableBody td:nth-child(2){text-align:right;color:var(--dim)}
+#rewardTableBody td:nth-child(3){text-align:right;font-weight:600}
+.pct-low{color:var(--dim)}
+.pct-mid{color:var(--cyan)}
+.pct-high{color:var(--yellow)}
+.pct-max{color:var(--green)}
+
+/* ── Toast ───────────────────────────────────────────── */
+#toast{position:fixed;bottom:20px;right:20px;z-index:999;display:flex;flex-direction:column;gap:8px}
+.t{
+  background:var(--s1);border:1px solid var(--border);border-radius:7px;
+  padding:10px 14px;font-size:12px;max-width:290px;
+  display:flex;align-items:flex-start;gap:9px;animation:toast-in .2s ease
+}
+.t.ok{border-left:3px solid var(--green)}
+.t.err{border-left:3px solid var(--red)}
+.t.info{border-left:3px solid var(--cyan)}
+@keyframes toast-in{from{transform:translateX(20px);opacity:0}to{transform:translateX(0);opacity:1}}
+
+/* ── Overlay ─────────────────────────────────────────── */
+#overlay{
+  position:fixed;inset:0;background:rgba(7,13,26,.94);backdrop-filter:blur(6px);
+  display:flex;align-items:center;justify-content:center;z-index:200
+}
+.ov-box{
+  background:var(--s1);border:1px solid var(--border);border-radius:14px;
+  padding:40px;text-align:center;max-width:380px;width:100%
+}
+.ov-icon{font-size:44px;margin-bottom:14px}
+.ov-box h2{font-size:22px;margin-bottom:8px}
+.ov-box p{color:var(--dim);font-size:13px;margin-bottom:22px;line-height:1.6}
+.ov-features{
+  display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:24px;text-align:left
+}
+.ov-feat{
+  background:var(--s2);border:1px solid var(--border);border-radius:7px;
+  padding:10px 12px;font-size:11px;color:var(--dim)
+}
+.ov-feat strong{display:block;font-size:13px;color:var(--text);margin-bottom:2px}
+</style>
+</head>
+<body>
+
+<!-- ── CONNECT OVERLAY ──────────────────────────────────── -->
+<div id="overlay">
+  <div class="ov-box">
+    <div class="ov-icon">⛏</div>
+    <h2>e<span style="color:var(--cyan)">PoW</span></h2>
+    <p>Browser-based Ethereum Proof of Work.<br>Mine blocks, earn ETH directly.</p>
+    <div class="ov-features">
+      <div class="ov-feat"><strong>0.01 ETH</strong>one-time deposit to mine</div>
+      <div class="ov-feat"><strong>80% → Pool</strong>reward for block finders</div>
+      <div class="ov-feat"><strong>Direct ETH</strong>paid on each block found</div>
+      <div class="ov-feat"><strong>Scales</strong>more reward as difficulty rises</div>
+    </div>
+    <button class="btn btn-primary" id="connectBtn" onclick="connectWallet()" style="width:100%;justify-content:center;padding:13px;font-size:15px">
+      🦊 Connect MetaMask
+    </button>
+    <p style="margin-top:12px;font-size:11px;color:var(--dim)">Requires MetaMask or compatible wallet on Base</p>
+  </div>
+</div>
+
+<!-- ── APP ──────────────────────────────────────────────── -->
+<div class="app">
+  <header>
+    <div class="logo">
+      <span class="logo-icon">⛏</span>
+      e<span>PoW</span>
+    </div>
+    <div class="hdr-right">
+      <span class="net-badge" id="netBadge">—</span>
+      <span class="wallet-addr" id="walletAddr">—</span>
+      <button class="btn btn-ghost" id="hdrConnBtn" onclick="connectWallet()" style="padding:5px 12px;font-size:12px">Connect</button>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- ── LEFT: Controls ───────────────────────────────── -->
+    <div class="col col-left">
+
+      <div class="sec-label">Access</div>
+      <div class="access-block locked" id="accessBlock">
+        <div class="access-title" id="accessTitle" style="color:var(--red)">🔒 Deposit required</div>
+        <div class="access-sub" id="accessSub">
+          Deposit 0.01 ETH once to activate mining.<br>
+          80% fuels the reward pool.
+        </div>
+        <button class="btn btn-primary" id="depositBtn" onclick="doDeposit()"
+          style="width:100%;justify-content:center;margin-top:12px;padding:10px" disabled>
+          Deposit 0.01 ETH
+        </button>
+      </div>
+
+      <div style="margin-top:20px">
+        <div class="sec-label">Block Message</div>
+        <textarea id="msgInput" rows="2" maxlength="280"
+          placeholder="e.g. Satoshi was right"
+          oninput="countChars()">Mined with ePoW browser miner</textarea>
+        <div class="char-count"><span id="charCnt">30</span> / 280</div>
+      </div>
+
+      <div>
+        <label>CPU threads: <span id="threadNum" style="color:var(--cyan);font-family:var(--mono);font-weight:700">4</span>
+          <span style="color:var(--dim);font-size:10px" id="coreInfo"></span>
+        </label>
+        <div class="thread-row">
+          <span style="font-size:10px;color:var(--dim)">1</span>
+          <input type="range" id="threadSlider" min="1" max="16" value="4"
+            oninput="document.getElementById('threadNum').textContent=this.value"/>
+          <span style="font-size:10px;color:var(--dim)">16</span>
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="mineBtn" onclick="toggleMining()" disabled>
+        <span id="mineBtnIcon">▶</span>
+        <span id="mineBtnTxt">Start Mining</span>
+      </button>
+
+      <div class="status-row">
+        <div class="dot" id="statusDot"></div>
+        <span id="statusTxt" style="font-size:11px;color:var(--dim)">Connect wallet to mine</span>
+      </div>
+
+      <div style="margin-top:22px">
+        <div class="sec-label">Your Stats</div>
+        <div class="info-table">
+          <div class="info-row">
+            <span class="info-k">Blocks found (session)</span>
+            <span class="info-v cyan" id="statSessionBlocks">0</span>
+          </div>
+          <div class="info-row">
+            <span class="info-k">Blocks found (all-time)</span>
+            <span class="info-v" id="statAllBlocks">—</span>
+          </div>
+          <div class="info-row">
+            <span class="info-k">ETH earned (all-time)</span>
+            <span class="info-v green" id="statAllEarned">—</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── CENTER: Hashrate + Chain ─────────────────────── -->
+    <div class="col col-center">
+
+      <div class="ring-wrap">
+        <div class="ring-outer" id="ringOuter">
+          <svg class="ring-svg" viewBox="0 0 200 200">
+            <circle class="ring-bg-c" cx="100" cy="100" r="85"/>
+            <circle class="ring-active-c" cx="100" cy="100" r="85" id="ringArc"/>
+          </svg>
+          <div class="ring-inner">
+            <div class="ring-num" id="ringNum">0</div>
+            <div class="ring-unit" id="ringUnit">H/s</div>
+            <div class="ring-label" id="ringLabel">idle</div>
+          </div>
+        </div>
+
+        <div class="stats-row">
+          <div class="stat-box">
+            <div class="val val-cyan" id="sbBlocks">0</div>
+            <div class="lbl">Blocks</div>
+          </div>
+          <div class="stat-box">
+            <div class="val val-white" id="sbTime">—</div>
+            <div class="lbl">Min/Block</div>
+          </div>
+          <div class="stat-box">
+            <div class="val val-yellow" id="sbWorkers">0</div>
+            <div class="lbl">Workers</div>
+          </div>
+          <div class="stat-box">
+            <div class="val val-green" id="sbTotalH">0</div>
+            <div class="lbl">Total H</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-label">Reward Pool</div>
+      <div style="background:var(--s2);border:1px solid var(--border);border-radius:8px;padding:16px;margin-bottom:18px">
+        <!-- Pool amount -->
+        <div style="margin-bottom:14px">
+          <div style="font-size:10px;color:var(--dim);letter-spacing:.5px;text-transform:uppercase;margin-bottom:4px">Available for miners</div>
+          <div style="font-family:var(--mono);font-size:28px;font-weight:800;color:var(--cyan);letter-spacing:-1px" id="poolDisplay">— ETH</div>
+        </div>
+        <!-- Reward for next block -->
+        <div style="background:rgba(0,200,255,.05);border:1px solid var(--border);border-radius:6px;padding:10px 12px;margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div style="font-size:11px;color:var(--dim)">Reward if you find next block</div>
+            <div style="font-family:var(--mono);font-size:18px;font-weight:700;color:var(--yellow)" id="nextRewardDisplay">— ETH</div>
+          </div>
+          <div style="font-size:10px;color:var(--dim);margin-top:5px;line-height:1.5" id="rewardExplain">
+            Rewards scale with difficulty — at 22 bits the pool accumulates, higher bits pay more per block.
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-label">Chain</div>
+      <div class="info-table">
+        <div class="info-row">
+          <span class="info-k">Challenge</span>
+          <span class="info-v cyan" id="challengeDisp" style="font-size:10px">—</span>
+        </div>
+        <div class="info-row">
+          <span class="info-k">Difficulty</span>
+          <span class="info-v cyan" id="diffDisp">—</span>
+        </div>
+        <div class="info-row">
+          <span class="info-k">Blocks mined</span>
+          <span class="info-v" id="minedDisp">—</span>
+        </div>
+        <div class="info-row">
+          <span class="info-k">Difficulty adj.</span>
+          <span class="info-v" id="adjDisp">—</span>
+        </div>
+      </div>
+
+      <!-- ── Reward schedule table ──────────────────────────── -->
+      <div class="sec-label" style="margin-top:22px">Reward Schedule</div>
+      <div style="background:var(--s2);border:1px solid var(--border);border-radius:8px;overflow:hidden">
+        <table style="width:100%;border-collapse:collapse;font-size:11px">
+          <thead>
+            <tr style="border-bottom:1px solid var(--border)">
+              <th style="padding:8px 10px;text-align:left;color:var(--dim);font-weight:500">Bits</th>
+              <th style="padding:8px 10px;text-align:right;color:var(--dim);font-weight:500">Pool %</th>
+            </tr>
+          </thead>
+          <tbody id="rewardTableBody">
+            <!-- generado por JS -->
+          </tbody>
+        </table>
+        <div style="display:none">
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── RIGHT: Recent blocks ──────────────────────────── -->
+    <div class="col col-right">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div class="sec-label" style="margin-bottom:0">Recent Blocks</div>
+        <button class="btn btn-ghost" onclick="loadRecentBlocks()" style="padding:3px 10px;font-size:10px">↻</button>
+      </div>
+      <div class="block-list" id="blockFeed">
+        <div class="empty-feed">No blocks yet</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+// ─── CONFIG ─────────────────────────────────────────────────
+const CONFIG = {
+  contractAddress: '0x59236aEc9FEeb8cdF50A616D15ef7574D6943123',
+  chainId: 8453,
+  chainName: 'Base',
+  // Parámetros para añadir Base automáticamente a MetaMask si el usuario no la tiene
+  addChainParams: {
+    chainId: '0x2105',                    // 8453 en hex
+    chainName: 'Base',
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    rpcUrls: ['https://mainnet.base.org'],
+    blockExplorerUrls: ['https://basescan.org'],
+  },
+};
+const DIFFICULTY_ADJUSTMENT_INTERVAL = 2016;
+
+// ─── ABI ────────────────────────────────────────────────────
+const ABI = [
+  'function getMiningInfo() view returns (bytes32 challenge, uint256 target, uint8 currentBits, uint256 totalBlocks, uint256 pool, uint256 nextReward, uint256 devFunds)',
+  'function mine(uint256 nonce, string message)',
+  'function deposit() payable',
+  'function isRegistered(address) view returns (bool)',
+  'function minerBlocksFound(address) view returns (uint256)',
+  'function minerTotalEarned(address) view returns (uint256)',
+  'function getRecentBlocks() view returns (tuple(address miner,bytes32 solution,string message,uint256 reward,uint256 timestamp,uint256 blockDifficulty,uint256 nonce,uint256 blockNumber)[20])',
+  'function verifySolution(uint256 nonce,string message,address miner) view returns (bool valid,bytes32 solutionHash,uint256 hashValue,bool meetsTarget,bool notUsed)',
+  'event BlockMined(address indexed miner,bytes32 indexed solution,uint256 indexed blockNumber,string message,uint256 reward,uint8 bits,uint256 nonce,bytes32 newChallenge)',
+  'event Registered(address indexed miner,uint256 amount)',
+];
+
+// ─── WORKER CODE (inline Blob — sin importScripts, sin CDN) ─
+// Keccak-256 completo NIST FIPS 202, implementado con Uint32Array pairs
+const WORKER_CODE = `
+'use strict';
+var keccak256hex=(function(){
+  var H='0123456789abcdef';
+  var RCL=new Uint32Array([0x00000001,0x00008082,0x0000808a,0x80008000,0x0000808b,0x80000001,0x80008081,0x00008009,0x0000008a,0x00000088,0x80008009,0x8000000a,0x8000808b,0x0000008b,0x00008089,0x00008003,0x00008002,0x00000080,0x0000800a,0x8000000a,0x80008081,0x00008080,0x80000001,0x80008008]);
+  var RCH=new Uint32Array([0,0,0x80000000,0x80000000,0,0,0x80000000,0x80000000,0,0,0,0,0,0x80000000,0x80000000,0x80000000,0x80000000,0x80000000,0,0x80000000,0x80000000,0x80000000,0,0x80000000]);
+  var ROT=[0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14];
+  var PI=[0,10,20,5,15,16,1,11,21,6,7,17,2,12,22,23,8,18,3,13,14,24,9,19,4];
+  function keccakF(s){
+    var b=new Uint32Array(50),c=new Uint32Array(10),d=new Uint32Array(10);
+    var r,x,y,i,n,lo,hi,rl,rh;
+    for(r=0;r<24;r++){
+      for(x=0;x<5;x++){c[2*x]=s[2*x]^s[2*x+10]^s[2*x+20]^s[2*x+30]^s[2*x+40];c[2*x+1]=s[2*x+1]^s[2*x+11]^s[2*x+21]^s[2*x+31]^s[2*x+41]}
+      for(x=0;x<5;x++){lo=c[2*((x+4)%5)];hi=c[2*((x+4)%5)+1];rl=c[2*((x+1)%5)];rh=c[2*((x+1)%5)+1];d[2*x]=lo^((rl<<1)|(rh>>>31));d[2*x+1]=hi^((rh<<1)|(rl>>>31))}
+      for(i=0;i<25;i++){s[2*i]^=d[2*(i%5)];s[2*i+1]^=d[2*(i%5)+1]}
+      for(i=0;i<25;i++){n=ROT[i];lo=s[2*i];hi=s[2*i+1];if(n===0){rl=lo;rh=hi}else if(n<32){rl=(lo<<n)|(hi>>>(32-n));rh=(hi<<n)|(lo>>>(32-n))}else if(n===32){rl=hi;rh=lo}else{n-=32;rl=(hi<<n)|(lo>>>(32-n));rh=(lo<<n)|(hi>>>(32-n))}b[2*PI[i]]=rl;b[2*PI[i]+1]=rh}
+      for(y=0;y<5;y++){for(x=0;x<5;x++){i=x+5*y;var i1=(x+1)%5+5*y,i2=(x+2)%5+5*y;s[2*i]=b[2*i]^(~b[2*i1]&b[2*i2]);s[2*i+1]=b[2*i+1]^(~b[2*i1+1]&b[2*i2+1])}}
+      s[0]^=RCL[r];s[1]^=RCH[r];
+    }
+  }
+  return function(data){
+    var s=new Uint32Array(50),rate=136,len=data.length,off=0,i,j;
+    while(len>=rate){for(i=0;i<17;i++){j=off+i*8;s[i*2]^=(data[j]|data[j+1]<<8|data[j+2]<<16|data[j+3]<<24);s[i*2+1]^=(data[j+4]|data[j+5]<<8|data[j+6]<<16|data[j+7]<<24)}keccakF(s);off+=rate;len-=rate}
+    var blk=new Uint8Array(rate);blk.set(data.subarray(off));blk[data.length-off]=0x01;blk[rate-1]|=0x80;
+    for(i=0;i<17;i++){j=i*8;s[i*2]^=(blk[j]|blk[j+1]<<8|blk[j+2]<<16|blk[j+3]<<24);s[i*2+1]^=(blk[j+4]|blk[j+5]<<8|blk[j+6]<<16|blk[j+7]<<24)}
+    keccakF(s);
+    var hex='',b,lo,hi;
+    for(i=0;i<4;i++){lo=s[i*2];hi=s[i*2+1];b=lo&255;hex+=H[b>>4]+H[b&15];b=(lo>>8)&255;hex+=H[b>>4]+H[b&15];b=(lo>>16)&255;hex+=H[b>>4]+H[b&15];b=(lo>>>24);hex+=H[b>>4]+H[b&15];b=hi&255;hex+=H[b>>4]+H[b&15];b=(hi>>8)&255;hex+=H[b>>4]+H[b&15];b=(hi>>16)&255;hex+=H[b>>4]+H[b&15];b=(hi>>>24);hex+=H[b>>4]+H[b&15]}
+    return hex;
+  };
+})();
+var running=false;
+self.onmessage=function(e){
+  var t=e.data.type;
+  if(t==='mine'){running=true;try{mineLoop(e.data)}catch(err){self.postMessage({type:'error',message:err.message})}}
+  else if(t==='stop'){running=false}
+};
+function hexToBytes(hex){hex=hex.replace(/^0x/i,'');if(hex.length%2)hex='0'+hex;var b=new Uint8Array(hex.length>>>1);for(var i=0;i<b.length;i++)b[i]=parseInt(hex.slice(i*2,i*2+2),16);return b}
+function randomBigInt256(){var buf=new Uint8Array(32);crypto.getRandomValues(buf);var n=0n;for(var i=0;i<32;i++)n=(n<<8n)|BigInt(buf[i]);return n}
+function mineLoop(msg){
+  var challengeBytes=hexToBytes(msg.challenge.padStart(64,'0'));
+  var minerHex=msg.miner.toLowerCase().replace(/^0x/i,'').padStart(40,'0');
+  var minerBytes=hexToBytes(minerHex);
+  var messageBytes=new TextEncoder().encode(msg.message);
+  var totalLen=32+20+32+messageBytes.length;
+  var buf=new Uint8Array(totalLen);
+  buf.set(challengeBytes,0);buf.set(minerBytes,32);buf.set(messageBytes,84);
+  var targetHex=msg.target.replace(/^0x/i,'').toLowerCase().padStart(64,'0');
+  var nonce=randomBigInt256(),count=0,REPORT_AT=2000;
+  while(running){
+    var n=nonce;for(var i=83;i>=52;i--){buf[i]=Number(n&0xffn);n>>=8n}
+    var hashHex=keccak256hex(buf);count++;
+    if(hashHex<=targetHex){self.postMessage({type:'found',nonce:nonce.toString(10),hash:'0x'+hashHex,workerId:msg.workerId});running=false;return}
+    nonce=(nonce+1n)&((1n<<256n)-1n);
+    if(count%REPORT_AT===0)self.postMessage({type:'progress',count:REPORT_AT,workerId:msg.workerId});
+  }
+}
+`;
+
+const WORKER_BLOB = URL.createObjectURL(new Blob([WORKER_CODE],{type:'application/javascript'}));
+
+// ─── STATE ──────────────────────────────────────────────────
+let provider=null,signer=null,contract=null,readContract=null;
+let userAddr=null,miningInfo=null,minerRegistered=false;
+let workers=[],isMining=false,miningStart=null;
+let sessionBlocks=0,totalHashes=0,hashesThisSec=0;
+let hashrateHistory=[],pollInterval=null,statsInterval=null;
+let submitLock=false;
+
+// ─── WALLET ─────────────────────────────────────────────────
+async function connectWallet(){
+  if(!window.ethereum){toast('MetaMask not found','err');return}
+  try{
+    $('connectBtn').textContent='Connecting…';
+    provider=new ethers.BrowserProvider(window.ethereum);
+    await provider.send('eth_requestAccounts',[]);
+    signer=await provider.getSigner();
+    userAddr=await signer.getAddress();
+    const net=await provider.getNetwork();
+    if(Number(net.chainId)!==CONFIG.chainId){
+      try{
+        // Intentar cambiar a la red (si ya está configurada en MetaMask)
+        await window.ethereum.request({
+          method:'wallet_switchEthereumChain',
+          params:[{chainId:'0x'+CONFIG.chainId.toString(16)}]
+        });
+      }catch(switchErr){
+        // Error 4902: la red no existe en MetaMask → añadirla automáticamente
+        if(switchErr.code===4902||switchErr.code===-32603){
+          try{
+            await window.ethereum.request({
+              method:'wallet_addEthereumChain',
+              params:[CONFIG.addChainParams]
+            });
+          }catch(addErr){
+            toast('Could not add '+CONFIG.chainName+' to MetaMask','err');
+            $('connectBtn').textContent='🦊 Connect MetaMask';
+            return;
+          }
+        }else{
+          toast('Switch to '+CONFIG.chainName+' to continue','err');
+          $('connectBtn').textContent='🦊 Connect MetaMask';
+          return;
+        }
+      }
+      // Refrescar provider tras el cambio de red
+      provider=new ethers.BrowserProvider(window.ethereum);
+      signer=await provider.getSigner();
+    }
+    contract=new ethers.Contract(CONFIG.contractAddress,ABI,signer);
+    readContract=new ethers.Contract(CONFIG.contractAddress,ABI,provider);
+    onConnected();
+  }catch(e){
+    toast('Connection failed: '+e.message,'err');
+    $('connectBtn').textContent='🦊 Connect MetaMask';
+  }
+}
+
+function onConnected(){
+  $('overlay').style.display='none';
+  const short=userAddr.slice(0,6)+'…'+userAddr.slice(-4);
+  $('walletAddr').textContent=short;
+  $('hdrConnBtn').style.display='none';
+  $('netBadge').textContent=CONFIG.chainName;
+
+  const cores=navigator.hardwareConcurrency||4;
+  const def=Math.max(1,Math.min(4,cores-1));
+  $('threadSlider').value=def;
+  $('threadNum').textContent=def;
+  $('coreInfo').textContent='('+cores+' cores)';
+
+  $('depositBtn').disabled=false;
+
+  refreshAll();
+  pollInterval=setInterval(refreshAll,20000);
+  statsInterval=setInterval(updateHashrate,1000);
+  listenForBlocks();
+
+  window.ethereum.on('accountsChanged',()=>location.reload());
+  window.ethereum.on('chainChanged',()=>location.reload());
+}
+
+// ─── CHAIN STATE ─────────────────────────────────────────────
+async function refreshAll(){
+  await Promise.all([loadMiningInfo(),loadMinerStats(),loadRecentBlocks()]);
+}
+
+async function loadMiningInfo(){
+  try{
+    const info=await readContract.getMiningInfo();
+    const prev=miningInfo?.challenge;
+    miningInfo={
+      challenge: info.challenge,
+      target:    info.target,
+      bits:      Number(info.currentBits),
+      totalBlocks: Number(info.totalBlocks),
+      pool:      info.pool,
+      nextReward: info.nextReward,
+      devFunds:  info.devFunds,
+    };
+
+    const ch=info.challenge;
+    $('challengeDisp').textContent=ch.slice(0,10)+'…'+ch.slice(-6);
+    $('diffDisp').textContent=miningInfo.bits+' bits';
+    $('poolDisplay').textContent=fmtEth(info.pool)+' ETH';
+    $('nextRewardDisplay').textContent=fmtEth(info.nextReward)+' ETH';
+    $('minedDisp').textContent=miningInfo.totalBlocks.toLocaleString();
+
+    // Dynamic reward explanation based on current bits
+    if($('rewardExplain')){
+      const b=miningInfo.bits;
+      const INITIAL_BITS=32; // matches contract constant
+      let pctStr='—';
+      if(info.pool>0n){
+        const pct=Number(info.nextReward*100000n/info.pool)/1000; // 3 decimals
+        pctStr=pct.toFixed(3)+'%';
+      }
+      let desc;
+      if(b<=INITIAL_BITS){
+        desc=`At ${b} bits the pool is accumulating — reward is ${pctStr} of pool per block. As difficulty rises, each block pays proportionally more.`;
+      }else if(b<38){
+        desc=`At ${b} bits the reward is ${pctStr} of the pool per block. Pool is distributing — good time to mine.`;
+      }else if(b<44){
+        desc=`At ${b} bits difficulty the reward is ${pctStr} of the pool per block. Significant per-block payout.`;
+      }else{
+        desc=`High difficulty (${b} bits) — paying ${pctStr} of pool per block. Each block found is a major reward.`;
+      }
+      $('rewardExplain').textContent=desc;
+    }
+
+    // Actualizar tabla de recompensas resaltando la dificultad actual
+    buildRewardTable(miningInfo.bits);
+
+    // Difficulty adjustment countdown
+    const adj=DIFFICULTY_ADJUSTMENT_INTERVAL;
+    const nextAdj=(Math.floor(miningInfo.totalBlocks/adj)+1)*adj;
+    $('adjDisp').textContent='Block '+(nextAdj).toLocaleString()+' ('+(nextAdj-miningInfo.totalBlocks)+' left)';
+
+    if(isMining&&prev&&prev!==info.challenge){
+      toast('⚡ New challenge — restarting workers','info');
+      restartWorkers();
+    }
+  }catch(e){console.warn('loadMiningInfo:',e)}
+}
+
+async function loadMinerStats(){
+  if(!userAddr)return;
+  try{
+    const [regStatus,blocks,earned]=await Promise.all([
+      readContract.isRegistered(userAddr),
+      readContract.minerBlocksFound(userAddr),
+      readContract.minerTotalEarned(userAddr),
+    ]);
+    minerRegistered=regStatus;
+    updateAccessUI(regStatus);
+    $('statAllBlocks').textContent=blocks.toString();
+    $('statAllEarned').textContent=fmtEth(earned)+' ETH';
+    $('mineBtn').disabled=!regStatus;
+  }catch(e){console.warn('loadMinerStats:',e)}
+}
+
+function updateAccessUI(registered){
+  const blk=$('accessBlock');
+  const tit=$('accessTitle');
+  const sub=$('accessSub');
+  const btn=$('depositBtn');
+  if(registered){
+    blk.className='access-block unlocked';
+    tit.textContent='✅ Registered miner';
+    tit.style.color='var(--green)';
+    sub.innerHTML='Your deposit is in the pool.<br>Start mining to compete for block rewards.';
+    btn.textContent='Top up pool';
+    btn.disabled=false;
+    if(!isMining)setStatus('idle','Ready to mine');
+  }else{
+    blk.className='access-block locked';
+    tit.textContent='🔒 Deposit required';
+    tit.style.color='var(--red)';
+    sub.innerHTML='Deposit 0.01 ETH once to activate mining.<br>80% fuels the reward pool.';
+    btn.textContent='Deposit 0.01 ETH';
+    btn.disabled=false;
+    setStatus('idle','Deposit required');
+  }
+}
+
+async function loadRecentBlocks(){
+  // Reintentos automáticos: los RPCs públicos de Sepolia pueden fallar en el primer intento
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const blocks=await readContract.getRecentBlocks();
+      renderBlocks(blocks);
+      return;
+    }catch(e){
+      console.error('loadRecentBlocks attempt '+(attempt+1)+'/3:',e.message||e);
+      if(attempt<2) await sleep(1200*(attempt+1));
+    }
+  }
+}
+
+function listenForBlocks(){
+  try{
+    readContract.on('BlockMined',(miner,sol,num,msg,rew,bits,nonce,newCh)=>{
+      loadMiningInfo();loadMinerStats();loadRecentBlocks();
+      const isMe=miner.toLowerCase()===userAddr.toLowerCase();
+      if(isMe){
+        const ethStr=fmtEth(rew);
+        toast('🎉 Block #'+num+' found! +'+(ethStr==='0'?'no reward yet':ethStr+' ETH'),'ok');
+      }
+    });
+  }catch(e){console.warn('listenForBlocks:',e)}
+}
+
+// ─── DEPOSIT ─────────────────────────────────────────────────
+async function doDeposit(){
+  if(!contract)return;
+  const btn=$('depositBtn');
+  btn.disabled=true;btn.textContent='Sending…';
+  try{
+    const tx=await contract.deposit({value:ethers.parseEther('0.01')});
+    toast('Deposit TX sent…','info');
+    await tx.wait();
+    toast('✅ Registered! Pool funded. Start mining.','ok');
+    await loadMinerStats();
+    await loadMiningInfo();
+  }catch(e){
+    if(e.code!==4001)toast('Deposit error: '+(e.shortMessage||e.message).slice(0,80),'err');
+    btn.disabled=false;
+    btn.textContent=minerRegistered?'Top up pool':'Deposit 0.01 ETH';
+  }finally{
+    await loadMinerStats();
+  }
+}
+
+// ─── MINING ──────────────────────────────────────────────────
+function toggleMining(){
+  if(isMining)stopMining();
+  else startMining();
+}
+
+function startMining(){
+  if(!miningInfo){toast('Loading chain info…','info');return}
+  if(!userAddr){toast('Connect wallet first','err');return}
+  if(!minerRegistered){toast('Deposit 0.01 ETH to mine','err');return}
+  isMining=true;miningStart=Date.now();
+  sessionBlocks=0;totalHashes=0;hashesThisSec=0;
+  const n=parseInt($('threadSlider').value);
+  const msg=$('msgInput').value.trim()||'ePoW block';
+  setMineBtn(true);
+  setStatus('mining','Mining with '+n+' thread'+(n>1?'s':'')+'…');
+  $('sbWorkers').textContent=n;
+  spawnWorkers(n,msg);
+}
+
+function stopMining(){
+  isMining=false;
+  workers.forEach(w=>{w.postMessage({type:'stop'});w.terminate()});
+  workers=[];
+  setMineBtn(false);
+  setStatus('idle','Stopped');
+  $('sbWorkers').textContent='0';
+  setRing(false,0);
+}
+
+function spawnWorkers(n,msg){
+  workers.forEach(w=>w.terminate());workers=[];
+  for(let i=0;i<n;i++){
+    const w=new Worker(WORKER_BLOB);
+    w.onmessage=(e)=>onWorkerMsg(e,msg);
+    w.onerror=(e)=>{console.error('Worker:',e);toast('Worker error: '+(e.message||'?'),'err')};
+    w.postMessage({
+      type:'mine',
+      challenge:miningInfo.challenge,
+      miner:userAddr,
+      target:'0x'+miningInfo.target.toString(16).padStart(64,'0'),
+      message:msg,
+      workerId:i
+    });
+    workers.push(w);
+  }
+}
+
+function restartWorkers(){
+  if(!isMining||!miningInfo)return;
+  const n=parseInt($('threadSlider').value);
+  const msg=$('msgInput').value.trim()||'ePoW block';
+  spawnWorkers(n,msg);
+}
+
+async function onWorkerMsg(e,msg){
+  const d=e.data;
+  if(d.type==='progress'){
+    totalHashes+=d.count;hashesThisSec+=d.count;
+  }else if(d.type==='found'&&!submitLock){
+    submitLock=true;
+    workers.forEach(w=>{w.postMessage({type:'stop'});w.terminate()});
+    workers=[];
+    setStatus('submitting','Solution found — confirm in MetaMask…');
+    toast('⛏ Block found! Confirm in MetaMask…','info');
+
+    const prevChallenge=miningInfo?.challenge;
+    await submitSolution(d.nonce,msg);
+    submitLock=false;
+
+    if(isMining){
+      setStatus('mining','Waiting for confirmation…');
+      const deadline=Date.now()+45000;
+      while(Date.now()<deadline){
+        await sleep(3000);
+        await loadMiningInfo();
+        if(!miningInfo||miningInfo.challenge!==prevChallenge)break;
+      }
+      if(isMining){
+        const n=parseInt($('threadSlider').value);
+        setStatus('mining','Mining with '+n+' thread'+(n>1?'s':'')+'…');
+        restartWorkers();
+      }
+    }
+  }
+}
+
+async function submitSolution(nonceStr,msg){
+  const nonce=BigInt(nonceStr);
+  try{
+    const v=await readContract.verifySolution(nonce,msg,userAddr);
+    if(!v.valid){
+      toast(v.meetsTarget?'Solution already used, restarting…':'Challenge changed, restarting…','info');
+      return false;
+    }
+  }catch(e){}
+
+  try{
+    const tx=await contract.mine(nonce,msg);
+    toast('TX sent — awaiting confirmation…','info');
+    tx.wait().then(receipt=>{
+      if(receipt.status===1){
+        sessionBlocks++;
+        $('sbBlocks').textContent=sessionBlocks;
+        $('statSessionBlocks').textContent=sessionBlocks;
+        if(miningStart){
+          const avg=((Date.now()-miningStart)/60000/sessionBlocks).toFixed(1);
+          $('sbTime').textContent=avg;
+        }
+        toast('Block confirmed! Check your wallet for ETH reward.','ok');
+        loadMinerStats();
+        loadMiningInfo();
+      }else{
+        toast('TX reverted','err');
+      }
+    }).catch(()=>toast('TX failed — check explorer','err'));
+    return true;
+  }catch(e){
+    if(e.code===4001){toast('TX rejected','info');if(isMining)stopMining();}
+    else toast('TX error: '+(e.shortMessage||e.message).slice(0,80),'err');
+    return false;
+  }
+}
+
+// ─── HASHRATE DISPLAY ────────────────────────────────────────
+let displayedHashrate=0;
+function updateHashrate(){
+  if(!isMining){setRing(false,displayedHashrate);return}
+  const rate=hashesThisSec;hashesThisSec=0;
+  hashrateHistory.push(rate);
+  if(hashrateHistory.length>5)hashrateHistory.shift();
+  const smoothed=hashrateHistory.reduce((a,b)=>a+b,0)/hashrateHistory.length;
+  displayedHashrate=smoothed;
+  const {val,unit}=fmtHash(smoothed);
+  animateNum('ringNum',smoothed,val,unit);
+  $('ringUnit').textContent=unit;
+  $('sbTotalH').textContent=fmtBig(totalHashes);
+  setRing(true,smoothed);
+}
+
+function setRing(active,rate){
+  const arc=$('ringArc'),outer=$('ringOuter'),lbl=$('ringLabel');
+  if(active){
+    arc.classList.add('spinning');
+    outer.classList.add('mining-glow');
+    lbl.textContent='mining';lbl.style.color='var(--cyan)';
+  }else{
+    arc.classList.remove('spinning');
+    outer.classList.remove('mining-glow');
+    lbl.textContent=isMining?'searching':'idle';
+    lbl.style.color='var(--dim)';
+    if(!isMining){$('ringNum').textContent='0';$('ringUnit').textContent='H/s'}
+  }
+}
+
+const _animated={};
+function animateNum(id,rawVal,display,unit){
+  if(_animated[id])cancelAnimationFrame(_animated[id]);
+  const el=$(id),start=parseFloat(el.textContent)||0,end=rawVal,dur=600,t0=performance.now();
+  function step(t){
+    const p=Math.min((t-t0)/dur,1);
+    const {val}=fmtHash(start+(end-start)*p);
+    el.textContent=val;
+    if(p<1)_animated[id]=requestAnimationFrame(step);
+  }
+  _animated[id]=requestAnimationFrame(step);
+}
+
+// ─── BLOCK FEED ──────────────────────────────────────────────
+function renderBlocks(blocks){
+  // Convertir el Result de ethers (Proxy) a array plano y filtrar slots vacíos
+  const arr=Array.from(blocks);
+  const valid=arr
+    .filter(b=>{ try{ return BigInt(b.blockNumber)>0n }catch{ return false } })
+    .sort((a,b)=>{ const da=BigInt(a.blockNumber),db=BigInt(b.blockNumber); return da>db?-1:da<db?1:0 });
+  const feed=$('blockFeed');
+  // Solo mostrar "sin bloques" si el array llegó bien pero está vacío de verdad
+  if(!valid.length){
+    // Si ya había bloques renderizados, no los borramos (podría ser error transitorio)
+    if(!feed.querySelector('.block-entry')){
+      feed.innerHTML='<div class="empty-feed">No blocks mined yet</div>';
+    }
+    return;
+  }
+  feed.innerHTML=valid.map(b=>{
+    const isMe=b.miner.toLowerCase()===(userAddr||'').toLowerCase();
+    const t=timeAgo(Number(b.timestamp));
+    const shortAddr=b.miner.slice(0,6)+'…'+b.miner.slice(-4);
+    const eth=fmtEth(b.reward);
+    const rewStr=eth==='0'?'<span style="color:var(--dim)">no reward</span>':'<span class="be-rew">+'+eth+' ETH</span>';
+    return `<div class="block-entry${isMe?' mine':''}">
+      <div class="be-top">
+        <span class="be-num">#${Number(b.blockNumber)}</span>
+        ${isMe?'<span class="be-you">YOU</span>':'<span class="be-miner">'+shortAddr+'</span>'}
+        ${rewStr}
+      </div>
+      <div class="be-msg">${escHtml(b.message)}</div>
+      <div class="be-meta"><span>${Number(b.blockDifficulty)} bits</span><span>${t}</span></div>
+    </div>`;
+  }).join('');
+}
+
+// ─── UI HELPERS ──────────────────────────────────────────────
+function $(id){return document.getElementById(id)}
+function setMineBtn(on){
+  $('mineBtn').className='btn '+(on?'btn-danger active':'btn-primary');
+  $('mineBtnIcon').textContent=on?'⏹':'▶';
+  $('mineBtnTxt').textContent=on?'Stop Mining':'Start Mining';
+}
+function setStatus(state,txt){
+  $('statusTxt').textContent=txt;
+  $('statusDot').className='dot'+(state==='mining'||state==='submitting'?' on':'');
+}
+function countChars(){$('charCnt').textContent=$('msgInput').value.length}
+
+function fmtEth(wei){
+  if(wei==null||wei===0n||wei===0)return'0';
+  // Usar formatEther de ethers para precisión exacta, luego recortar ceros finales
+  const s=ethers.formatEther(wei);           // e.g. "0.000000080000000000"
+  // Quitar ceros finales después del punto decimal, conservar al menos 1 dígito
+  const trimmed=s.replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+  return trimmed;
+}
+function fmtHash(hps){
+  if(hps>=1e9)return{val:(hps/1e9).toFixed(2),unit:'GH/s'};
+  if(hps>=1e6)return{val:(hps/1e6).toFixed(2),unit:'MH/s'};
+  if(hps>=1e3)return{val:(hps/1e3).toFixed(1),unit:'kH/s'};
+  return{val:hps.toFixed(0),unit:'H/s'};
+}
+function fmtBig(n){
+  if(n>=1e9)return(n/1e9).toFixed(1)+'B';
+  if(n>=1e6)return(n/1e6).toFixed(1)+'M';
+  if(n>=1e3)return(n/1e3).toFixed(1)+'K';
+  return n.toString();
+}
+function timeAgo(ts){
+  if(!ts)return'—';
+  const d=Math.floor(Date.now()/1000)-ts;
+  if(d<60)return d+'s ago';
+  if(d<3600)return Math.floor(d/60)+'m ago';
+  return Math.floor(d/3600)+'h ago';
+}
+function escHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
+function toast(msg,type='info'){
+  const icons={ok:'✅',err:'❌',info:'ℹ️'};
+  const el=document.createElement('div');
+  el.className='t '+(type||'info');
+  el.innerHTML=`<span>${icons[type]||'ℹ️'}</span><span>${escHtml(String(msg))}</span>`;
+  $('toast').appendChild(el);
+  setTimeout(()=>el.remove(),6000);
+}
+
+// ─── REWARD SCHEDULE TABLE ───────────────────────────────────
+// Parámetros espejados del contrato
+const INITIAL_BITS_CONTRACT = 32;
+const DRAIN_SCALE_CONTRACT  = 65536; // 2^16 → 48 bits = 100%
+const HASHRATE_REFERENCE    = 1e9;   // 1 GH/s — GPU media (RTX 3060/4060 equiv.)
+
+const REWARD_ROWS = [32,34,36,38,40,42,44,46,48];
+
+function buildRewardTable(currentBits){
+  const tbody = $('rewardTableBody');
+  if(!tbody) return;
+  tbody.innerHTML = REWARD_ROWS.map(b => {
+    const multiplier = Math.pow(2, b - INITIAL_BITS_CONTRACT);
+    const rawPct     = multiplier / DRAIN_SCALE_CONTRACT * 100;   // % of pool
+    const pct        = Math.min(100, rawPct);
+
+    // Tiempo estimado a HASHRATE_REFERENCE
+    const hashes = Math.pow(2, b);
+    const secs   = hashes / HASHRATE_REFERENCE;
+    const timeStr = fmtSeconds(secs);
+
+    // Color según porcentaje
+    let cls;
+    if(pct < 0.1)       cls = 'pct-low';
+    else if(pct < 5)    cls = 'pct-mid';
+    else if(pct < 50)   cls = 'pct-high';
+    else                cls = 'pct-max';
+
+    const pctStr = pct >= 100 ? '100%' : pct < 0.01 ? pct.toFixed(4)+'%' : pct < 1 ? pct.toFixed(3)+'%' : pct.toFixed(2)+'%';
+    const isCurrent = currentBits !== undefined && b === Math.round(currentBits);
+    const label = b >= 44 ? b+' bits ★' : b+' bits';
+
+    return `<tr class="${isCurrent ? 'current-diff' : ''}">
+      <td>${label}</td>
+      <td class="${cls}">${pctStr}</td>
+    </tr>`;
+  }).join('');
+}
+
+function fmtSeconds(s){
+  if(s < 60)    return Math.round(s)+'s';
+  if(s < 3600)  return Math.round(s/60)+'m';
+  if(s < 86400) return (s/3600).toFixed(1)+'h';
+  return (s/86400).toFixed(1)+'d';
+}
+
+// ─── INIT ────────────────────────────────────────────────────
+buildRewardTable(); // tabla estática al cargar
+countChars();
+if(window.ethereum){
+  window.ethereum.request({method:'eth_accounts'}).then(accs=>{
+    if(accs.length>0)connectWallet();
+  });
+}
+</script>
+</body>
+</html>
